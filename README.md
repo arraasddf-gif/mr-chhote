@@ -10,7 +10,7 @@ lagao. Kaam chat me hi hokar download milega. Baaki tools sidebar ke
 
 | Tab | Kaam |
 |---|---|
-| 💬 Chatting (left) | Mr Chhote se baat, yaad (memory) ke saath |
+| 💬 Chatting (left) | Mr Chhote se baat, permanent yaad (memory) ke saath — neeche wala hissa padho |
 | 📝 Script | Topic se script, hook, caption/title/hashtag, editing plan |
 | 📖 Video Reader | Video padho — Script Nikalna, Matlab Samajhna, Analysis, Engagement (hook/retention/viral/bore/sudhar), Frames |
 | 🎬 AI Video Editor | Video edit (trim/zoom/caption/patti/music/9:16-16:9), Photo+Voice video, Thumbnail |
@@ -39,6 +39,56 @@ AI dimaag: Gemini model switch — Flash (20 request/din) → Flash-Lite
    ```
 
 6. App khulega — left chatting, right saare tabs. Link bookmark kar lo.
+
+## Chat yaad (memory) permanent karo — zaroor padho
+
+Chat ab save/load hoti hai aur pichli baat Gemini ko context me jati hai,
+isliye Mr Chhote ko yaad rehta hai pehle kya bola tha.
+
+**Lekin ek sach baat:** Railway / Streamlit Cloud ki disk temporary hoti
+hai. Wahan bina database ke chat sirf session bhar (ya server restart tak)
+yaad rahegi — redeploy/restart par mit jayegi. Permanent yaad ke liye
+ek free Postgres lagana hoga, 2 minute ka kaam hai:
+
+### Tareeka 1 — Supabase free Postgres (sabse asaan, salah yahi hai)
+
+1. supabase.com par free account banao → **New project** (koi bhi naam,
+   database password khud banao aur sambhal kar rakho).
+2. Project khulne par upar **Connect** button → **Connection string** →
+   **URI** wala copy karo. Usme `[YOUR-PASSWORD]` ki jagah apna database
+   password dalo.
+3. Railway me: project → service `mr-chhote` → **Variables** →
+   **New Variable** → naam `DATABASE_URL`, value me wahi poori line
+   paste karo → **Add** → **Deploy**.
+   (Streamlit Cloud par: Settings → Secrets me
+   `DATABASE_URL = "postgresql://..."` dalo.)
+4. Bas. Table app khud bana legi. Sidebar ke ☰ Menu me
+   "🧠 Yaad: Chat permanent save ho rahi hai" dikhega.
+
+**DATABASE_URL chat me ya GitHub me kabhi mat dalo** — usme password hai.
+Sirf Railway Variables / Streamlit Secrets me dalo.
+
+### Tareeka 2 — Supabase API key se
+
+1. Supabase project → **SQL Editor** me `supabase_setup.sql` file ka
+   poora text paste karke **Run** dabao (table banegi).
+2. **Settings → API** se Project URL aur `service_role` key lo.
+3. Railway Variables me `SUPABASE_URL` aur `SUPABASE_SERVICE_ROLE_KEY`
+   dalo → Deploy. (Ye key bhi secret hai, chat/GitHub me mat dalo.)
+
+### Bina database ke (sirf PC / local)
+
+Kuch mat karo — chat `memory.db` file me save hogi. Apne PC par ye
+permanent hai. Railway par ye file restart par mit jayegi.
+
+### Meri chat dusre phone par kaise milegi?
+
+Login nahi hai, isliye pehchan link me rehti hai (`?uid=...`).
+Wahi link bookmark karke kholo to purani chat wapas milegi.
+Sidebar ☰ Menu me **memory code** bhi dikhta hai — dusre phone par
+app khol kar wahi code "Purana memory code dalo" me dalo,
+purani chat aa jayegi. Code kisi aur ko mat do, usse tumhari chat
+khul sakti hai.
 
 ## Apne PC par chalao (Browser Agent ke liye sabse best)
 
@@ -104,7 +154,9 @@ Phir `.streamlit/secrets.toml.example` ko copy karke
 ## File kaunsi kis kaam ki
 
 - `streamlit_app.py` — poori app (left chat + right tabs)
-- `agent.py` — chat + memory + script ka dimaag
+- `agent.py` — chat + script ka dimaag (pichli baat context me jati hai)
+- `memory.py` — chat save/load (Postgres/Supabase permanent, sqlite fallback)
+- `supabase_setup.sql` — Supabase API tareeke ke liye table banane ka SQL
 - `ai_helper.py` — script/hook/caption/editing-plan
 - `video_reader.py` — video padhna (frames + analysis + engagement)
 - `editor.py` — FFmpeg editing engine

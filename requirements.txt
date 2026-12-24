@@ -10,3 +10,4 @@ google-auth-oauthlib>=1.0
 # Optional: Video Reader me awaaz ka transcript chahiye to ye bhi lagao
 # (bada hai, free CPU par slow chalega)
 # faster-whisper>=1.0
+psycopg[binary]>=3.1

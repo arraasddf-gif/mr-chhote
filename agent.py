@@ -55,18 +55,54 @@ def remember(role, text):
     c = db(); c.execute("INSERT INTO memory(ts,role,text) VALUES(?,?,?)",
                         (datetime.datetime.now().isoformat(), role, text)); c.commit(); c.close()
 
+def _remember(prompt, reply, history):
+    # history diya gaya = chat app khud permanent save kar raha hai
+    if history is None:
+        remember("user", prompt); remember("agent", reply)
+
 def recall(limit=20):
     c = db(); rows = c.execute("SELECT role,text FROM memory ORDER BY id DESC LIMIT ?", (limit,)).fetchall(); c.close()
     return list(reversed(rows))
 
-def _payload(prompt, system, max_tokens):
-    history = "\n".join(f"{r}: {t[:500]}" for r, t in recall(6))
-    full = f"{system}\n\nPichli baat:\n{history}\n\nUser: {prompt}"
-    return {"contents": [{"parts": [{"text": full}]}],
+def _contents(prompt, history):
+    """Gemini ko poori pichli baat sahi role ke saath bhejo.
+
+    history = [{"role": "user"/"assistant", "text": ...}, ...]
+    (ya purane (role, text) tuple). Aakhri 20 message, har ek 2000 akshar.
+    """
+    msgs = []
+    for m in (history or []):
+        if isinstance(m, dict):
+            role, text = m.get("role", "user"), m.get("text", "")
+        else:
+            role, text = m[0], m[1]
+        text = (text or "").strip()
+        if not text:
+            continue
+        role = "model" if role in ("assistant", "agent", "model") else "user"
+        if msgs and msgs[-1][0] == role:  # lagatar ek hi role jod do
+            msgs[-1] = (role, msgs[-1][1] + "\n" + text[:2000])
+        else:
+            msgs.append((role, text[:2000]))
+    # Caller ne current prompt history me bhi dal diya ho to dohra mat bhejo
+    if msgs and msgs[-1][0] == "user" and msgs[-1][1].strip() == (prompt or "").strip():
+        msgs.pop()
+    msgs = msgs[-20:]
+    while msgs and msgs[0][0] != "user":  # baat user se shuru honi chahiye
+        msgs.pop(0)
+    contents = [{"role": r, "parts": [{"text": t}]} for r, t in msgs]
+    contents.append({"role": "user", "parts": [{"text": prompt}]})
+    return contents
+
+def _payload(prompt, system, max_tokens, history=None):
+    if history is None:  # purana tareeka: local memory.db se pichli baat
+        history = [{"role": r, "text": t} for r, t in recall(10)]
+    return {"systemInstruction": {"parts": [{"text": system}]},
+            "contents": _contents(prompt, history),
             "generationConfig": {"maxOutputTokens": max_tokens,
                                  "temperature": 0.7}}
 
-def ask_stream(prompt, system="Tum Mr Chhote ho, sabke dost aur helper. User ka naam mat lo jab tak wo khud na bataye. Hinglish me short, kaam ki baat karo. Video edit, channel idea/analysis, script, awaaz jaise kaam chat se hi hote hain — photo/video ke liye neeche + button se file lagane ko bolo."):
+def ask_stream(prompt, history=None, system="Tum Mr Chhote ho, sabke dost aur helper. User ka naam mat lo jab tak wo khud na bataye. Hinglish me short, kaam ki baat karo. Video edit, channel idea/analysis, script, awaaz jaise kaam chat se hi hote hain — photo/video ke liye neeche + button se file lagane ko bolo."):
     """Streaming jawab: text ke tukde (chunks) yield karta hai.
 
     Pehla shabd jaldi dikhta hai, isliye speed tez lagti hai.
@@ -81,7 +117,7 @@ def ask_stream(prompt, system="Tum Mr Chhote ho, sabke dost aur helper. User ka 
     if not key:
         yield "GEMINI_API_KEY set nahi hai. README dekho."
         return
-    payload = _payload(prompt, system, 1024)
+    payload = _payload(prompt, system, 1024, history)
     last_err = ""
     for model in MODELS:  # tez pehle; limit khatm (429) to dusra model
         got = []
@@ -106,17 +142,17 @@ def ask_stream(prompt, system="Tum Mr Chhote ho, sabke dost aur helper. User ka 
                     got.append(text)
                     yield text
             if got:
-                remember("user", prompt); remember("agent", "".join(got))
+                _remember(prompt, "".join(got), history)
                 return
             last_err = f"{model} khaali jawab"
         except Exception as e:
             if got:  # aadha jawab aa chuka — wahi rakho, dusra model mat chalao
-                remember("user", prompt); remember("agent", "".join(got))
+                _remember(prompt, "".join(got), history)
                 return
             last_err = f"{model}: {_safe_error(e, key)}"; continue
     yield f"Sab model fail/limit: {last_err}. Thodi der baad phir try karo."
 
-def ask(prompt, system="Tum Mr Chhote ho, sabke dost aur helper. User ka naam mat lo jab tak wo khud na bataye. Hinglish me short, kaam ki baat karo. Video edit, channel idea/analysis, script, awaaz jaise kaam chat se hi hote hain — photo/video ke liye neeche + button se file lagane ko bolo.",
+def ask(prompt, history=None, system="Tum Mr Chhote ho, sabke dost aur helper. User ka naam mat lo jab tak wo khud na bataye. Hinglish me short, kaam ki baat karo. Video edit, channel idea/analysis, script, awaaz jaise kaam chat se hi hote hain — photo/video ke liye neeche + button se file lagane ko bolo.",
         timeout=25, max_tokens=1024):
     instant = _instant_reply(prompt)
     if instant:
@@ -124,7 +160,7 @@ def ask(prompt, system="Tum Mr Chhote ho, sabke dost aur helper. User ka naam ma
     key = _clean_key()
     if not key:
         return "GEMINI_API_KEY set nahi hai. README dekho."
-    payload = _payload(prompt, system, max_tokens)
+    payload = _payload(prompt, system, max_tokens, history)
     last_err = ""
     for model in MODELS:  # tez pehle; limit khatm (429) to dusra model
         try:
@@ -136,7 +172,7 @@ def ask(prompt, system="Tum Mr Chhote ho, sabke dost aur helper. User ka naam ma
                 last_err = f"{model} limit khatm"; continue
             r.raise_for_status()
             text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-            remember("user", prompt); remember("agent", text)
+            _remember(prompt, text, history)
             return text
         except Exception as e:
             last_err = f"{model}: {_safe_error(e, key)}"; continue
@@ -147,4 +183,4 @@ def script(topic, minutes=5):
     return ask(f"'{topic}' par {minutes} minute ki Hindi news storytelling script likho, "
                f"lagbhag {words} shabd, hook se shuru, beech me suspense, aakhir me subscribe line. "
                f"Har hisse ke aage [PHOTO: kya photo lagegi] likho taaki photo narration se match ho.",
-               timeout=60, max_tokens=4096)
+               history=[], timeout=60, max_tokens=4096)

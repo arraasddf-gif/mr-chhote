@@ -49,8 +49,18 @@ for _k in ("GEMINI_API_KEY", "YT_CLIENT_ID", "YT_CLIENT_SECRET",
     if os.environ.get(_k):
         os.environ[_k] = "".join(os.environ[_k].split())
 
+# Chat memory (permanent) — DATABASE_URL / Supabase, jo mile
+for _k in ("DATABASE_URL", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY",
+           "SUPABASE_KEY", "MEMORY_DB_PATH", "DATA_DIR"):
+    try:
+        if _k in st.secrets and not os.environ.get(_k):
+            os.environ[_k] = str(st.secrets[_k]).strip()
+    except Exception:
+        pass
+
 import agent
 import ai_helper
+import memory as chat_memory
 
 st.set_page_config(page_title="Mr Chhote", page_icon="🤖", layout="wide",
                    initial_sidebar_state="expanded")
@@ -80,10 +90,43 @@ if "page" not in st.session_state:
     st.session_state.page = "chat"
 if "dark" not in st.session_state:
     st.session_state.dark = True
+# --- Chat memory: har user ki apni chat, save/load ke saath ---
+# Bina login public app hai, isliye pehchan link me rehti hai (?uid=...).
+# Wahi link bookmark karo to refresh/redeploy ke baad bhi chat wapas
+# milegi (DATABASE_URL laga ho tab permanent; warna server file tak).
+def _user_id():
+    try:
+        uid = st.query_params.get("uid") or ""
+    except Exception:
+        uid = ""
+    uid = re.sub(r"[^A-Za-z0-9_-]", "", str(uid))[:64]
+    if not uid:
+        uid = chat_memory.new_id()[:16]
+        try:
+            st.query_params["uid"] = uid
+        except Exception:
+            pass
+    return uid
+
+if "uid" not in st.session_state:
+    st.session_state.uid = _user_id()
 if "chats" not in st.session_state:
-    st.session_state.chats = [{"title": "Nayi chat", "msgs": []}]
+    try:
+        _loaded = chat_memory.get_store().load_chats(st.session_state.uid)
+    except Exception:
+        _loaded = []
+    st.session_state.chats = _loaded or [
+        {"id": chat_memory.new_id(), "title": "Nayi chat", "msgs": []}]
 if "active_chat" not in st.session_state:
     st.session_state.active_chat = 0
+
+
+def _persist(fn, *args):
+    """Memory save — fail ho to chat ruke nahi, sirf session me rahe."""
+    try:
+        fn(st.session_state.uid, *args)
+    except Exception:
+        pass
 
 
 def apply_theme(dark, wide_page):
@@ -203,7 +246,8 @@ def sidebar():
         st.markdown('<div class="mc-logo">🤖 Mr Chhote</div>',
                     unsafe_allow_html=True)
         if st.button("✏️  Nayi chat", key="sb_new", use_container_width=True):
-            st.session_state.chats.insert(0, {"title": "Nayi chat", "msgs": []})
+            st.session_state.chats.insert(0, {"id": chat_memory.new_id(),
+                                          "title": "Nayi chat", "msgs": []})
             st.session_state.active_chat = 0
             st.session_state.page = "chat"
             st.rerun()
@@ -229,6 +273,32 @@ def sidebar():
             if not "".join(os.environ.get("GEMINI_API_KEY", "").split()):
                 st.caption("⚠️ GEMINI_API_KEY set nahi hai — chat ke liye "
                            "key lagao.")
+            _mname, _mperm, _mnote = chat_memory.status()
+            st.caption(("🧠 Yaad: " if _mperm else "⚠️ Yaad: ") + _mnote)
+            st.caption("Tumhara memory code (dusre phone par purani chat "
+                       "ke liye):")
+            st.code(st.session_state.uid, language=None)
+            _code = st.text_input("Purana memory code dalo",
+                                  key="sb_mem_code")
+            if st.button("Purani chat lao", key="sb_mem_load",
+                         use_container_width=True):
+                _code = re.sub(r"[^A-Za-z0-9_-]", "", _code or "")[:64]
+                if _code and _code != st.session_state.uid:
+                    st.session_state.uid = _code
+                    try:
+                        st.query_params["uid"] = _code
+                    except Exception:
+                        pass
+                    try:
+                        _loaded = chat_memory.get_store().load_chats(_code)
+                    except Exception:
+                        _loaded = []
+                    st.session_state.chats = _loaded or [
+                        {"id": chat_memory.new_id(), "title": "Nayi chat",
+                         "msgs": []}]
+                    st.session_state.active_chat = 0
+                    st.session_state.page = "chat"
+                    st.rerun()
         st.markdown('<div class="mc-sec">Chats</div>', unsafe_allow_html=True)
         for i, chat in enumerate(st.session_state.chats[:30]):
             if st.button(chat["title"][:38] or "Nayi chat", key=f"sb_chat_{i}",
@@ -358,6 +428,9 @@ def _add_msg(chat, role, text, result=None):
         st.session_state.setdefault("chat_results", {})[rid] = result
         msg["result"] = rid
     chat["msgs"].append(msg)
+    if not chat.get("id"):
+        chat["id"] = chat_memory.new_id()
+    _persist(chat_memory.get_store().add_message, chat, role, msg["text"])
     return msg
 
 
@@ -685,17 +758,23 @@ def _run_task(chat, text, files):
         txt = next(f for f in files if f["kind"] == "text")
         body = txt["data"].decode("utf-8", "ignore")[:6000]
         _add_msg(chat, "assistant",
-                 agent.ask(f"Is file ka matlab/summary Hinglish me batao:\n{body}"))
+                 agent.ask(f"Is file ka matlab/summary Hinglish me batao:\n{body}",
+                           history=[]))
         return True
     return False
 
 
 def _stream_reply(chat, prompt):
-    """Jawab streaming me dikhao — pehla shabd turant, intezaar nahi."""
+    """Jawab streaming me dikhao — pehla shabd turant, intezaar nahi.
+
+    Isi chat ki pichli saari baat context me jati hai, isliye Mr Chhote
+    ko yaad rehta hai pehle kya bola tha."""
+    history = [{"role": _msg_parts(m)[0], "text": _msg_parts(m)[1]}
+               for m in chat["msgs"]]
     try:
-        reply = st.write_stream(agent.ask_stream(prompt))
+        reply = st.write_stream(agent.ask_stream(prompt, history=history))
     except Exception:
-        reply = agent.ask(prompt)
+        reply = agent.ask(prompt, history=history)
         st.markdown(_clean_reply(reply))
     _add_msg(chat, "assistant", _clean_reply(reply or ""))
 
@@ -712,6 +791,7 @@ def _handle_message(chat, text, files):
     _add_msg(chat, "user", shown)
     if len(chat["msgs"]) == 1:
         chat["title"] = (text or names or "Nayi chat")[:38]
+        _persist(chat_memory.get_store().save_chat, chat)
     try:
         with st.spinner("Mr Chhote kaam kar raha hai..."):
             done = _run_task(chat, text, files)
@@ -807,6 +887,8 @@ def page_chat():
     if chat["msgs"] and st.button("🗑️ Ye chat saaf karo", key="chat_clear"):
         chat["msgs"] = []
         chat["title"] = "Nayi chat"
+        if chat.get("id"):
+            _persist(chat_memory.get_store().clear_chat, chat)
         st.session_state.pop("pending_files", None)
         st.session_state.pop("pending_intent", None)
         st.rerun()
