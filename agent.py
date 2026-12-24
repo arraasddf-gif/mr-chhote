@@ -43,7 +43,7 @@ def _instant_reply(prompt):
     p = re.sub(r"[^a-z ]", "", (prompt or "").strip().lower())
     p = " ".join(p.split())
     if p in _GREETINGS:
-        return "Arre boss, main Mr Chhote hoon! Boliye, kya madad karoon?"
+        return "Hello! Main Mr Chhote hoon. Boliye kya karna hai — video edit, script, channel idea, ya awaaz?"
     return None
 
 def db():
@@ -66,7 +66,7 @@ def _payload(prompt, system, max_tokens):
             "generationConfig": {"maxOutputTokens": max_tokens,
                                  "temperature": 0.7}}
 
-def ask_stream(prompt, system="Tum Mr Chhote, Abdul ke helper agent ho. Hinglish me short jawab do."):
+def ask_stream(prompt, system="Tum Mr Chhote ho, sabke dost aur helper. User ka naam mat lo jab tak wo khud na bataye. Hinglish me short, kaam ki baat karo. Video edit, channel idea/analysis, script, awaaz jaise kaam chat se hi hote hain — photo/video ke liye neeche + button se file lagane ko bolo."):
     """Streaming jawab: text ke tukde (chunks) yield karta hai.
 
     Pehla shabd jaldi dikhta hai, isliye speed tez lagti hai.
@@ -116,7 +116,7 @@ def ask_stream(prompt, system="Tum Mr Chhote, Abdul ke helper agent ho. Hinglish
             last_err = f"{model}: {_safe_error(e, key)}"; continue
     yield f"Sab model fail/limit: {last_err}. Thodi der baad phir try karo."
 
-def ask(prompt, system="Tum Mr Chhote, Abdul ke helper agent ho. Hinglish me short jawab do.",
+def ask(prompt, system="Tum Mr Chhote ho, sabke dost aur helper. User ka naam mat lo jab tak wo khud na bataye. Hinglish me short, kaam ki baat karo. Video edit, channel idea/analysis, script, awaaz jaise kaam chat se hi hote hain — photo/video ke liye neeche + button se file lagane ko bolo.",
         timeout=25, max_tokens=1024):
     instant = _instant_reply(prompt)
     if instant:

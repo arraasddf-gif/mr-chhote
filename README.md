@@ -1,7 +1,10 @@
-# Mr Chhote (मिस्टर छोटे) — Sab Software Ek Jagah
+# Mr Chhote
 
-Abdul ke saare software ab **ek hi app** me hain. Left side chatting hamesha
-chalti rahegi, right side tabs me saara kaam hoga.
+Public app hai — koi bhi use kar sakta hai. ChatGPT jaisi chat hai:
+chat me hi bolo "video edit karo", "channel idea do", "channel analyse karo",
+"script banao", "awaaz banao", aur neeche **+ button** se photo/video/audio
+lagao. Kaam chat me hi hokar download milega. Baaki tools sidebar ke
+☰ Menu me bhi hain.
 
 ## Kya-kya hai (tabs)
 

@@ -1,4 +1,4 @@
-"""Mr Chhote (मिस्टर छोटे) — SAB software ek jagah, ek hi app.
+"""Mr Chhote — public app, chat se saara kaam.
 
 ChatGPT jaisa layout: left sidebar (chats + tools menu), beech me
 centered chat, neeche bottom input. Tools sidebar menu se khulte hain:
@@ -207,6 +207,14 @@ def sidebar():
             st.session_state.active_chat = 0
             st.session_state.page = "chat"
             st.rerun()
+        for _icon, _label, _page in (("🎬", "Video Editing", "editor"),
+                                     ("🌐", "Browsing", "browser")):
+            if st.button(f"{_icon}  {_label}", key=f"sb_main_{_page}",
+                         use_container_width=True,
+                         type="primary" if st.session_state.page == _page
+                         else "secondary"):
+                st.session_state.page = _page
+                st.rerun()
         with st.expander("☰  Menu", expanded=False):
             for icon, label, page in TOOLS[1:]:
                 if st.button(f"{icon}  {label}", key=f"sb_tool_{page}",
@@ -238,6 +246,450 @@ def _clean_reply(text):
     return re.sub(r"^\[(?:gemini|gemma)[^\]]*\]\s*", "", text or "")
 
 
+# ============================================================ Chat = kaam
+# Chat sirf baat nahi karegi: bolo "video edit karo / channel idea do /
+# channel analyse karo / script banao / awaaz banao / browsing karo" aur
+# neeche + button se photo/video/audio lagao — kaam yahin hoga.
+# Saare purane software chat se jude hain: Video Editor, Video Reader,
+# Script/Hook/Caption, Voice Studio, Browser Agent, Upload, Thumbnail,
+# Photo+Voice video. Sidebar menu me bhi sab options hain.
+
+_VIDEO_EXT = {".mp4", ".mov", ".webm", ".mkv", ".avi"}
+_PHOTO_EXT = {".jpg", ".jpeg", ".png", ".webp"}
+_AUDIO_EXT = {".mp3", ".wav", ".m4a"}
+
+
+def _file_kind(name):
+    ext = os.path.splitext(name or "")[1].lower()
+    if ext in _VIDEO_EXT:
+        return "video"
+    if ext in _PHOTO_EXT:
+        return "photo"
+    if ext in _AUDIO_EXT:
+        return "audio"
+    if ext == ".txt":
+        return "text"
+    return "other"
+
+
+def _read_files(files):
+    out = []
+    for f in files or []:
+        try:
+            data = f.getvalue()
+        except Exception:
+            data = f.read()
+        out.append({"name": f.name, "data": data, "kind": _file_kind(f.name)})
+    return out
+
+
+def detect_intent(text, kinds=()):
+    """User kya karwana chahta hai — Hinglish/English/Hindi shabdon se."""
+    t = (text or "").lower()
+    has = lambda *words: any(w in t for w in words)
+    if has("browsing", "browser", "website kholo", "site kholo",
+           "google par", "web par", "online check", "internet par"):
+        return "browser"
+    if has("youtube par upload", "youtube upload", "instagram par publish",
+           "instagram publish", "reel publish", "video publish karo"):
+        return "upload"
+    if has("thumbnail"):
+        return "thumbnail"
+    if "channel" in t and has("analyse", "analyze", "analysis", "grow",
+                               "views kam", "views nahi", "check karo"):
+        return "channel_analysis"
+    if has("channel idea", "content idea", "video idea", "niche",
+           "channel banana", "channel banao", "idea do", "ideas do"):
+        return "channel_idea"
+    if has("analyse", "analyze", "analysis", "engagement", "video padho",
+           "script nikalo", "matlab batao", "viral hoga", "retention",
+           "hook check", "video check"):
+        return "analyse"
+    if has("photo se video", "photos se video", "photo video",
+           "tasveer se video"):
+        return "photo_video"
+    if has("awaaz banao", "awaz banao", "voice banao", "voiceover",
+           "voice over", "bolkar sunao", "audio banao"):
+        return "voice"
+    if has("editing plan", "edit plan"):
+        return "edit_plan"
+    if has("hook do", "hook banao", "hooks"):
+        return "hook"
+    if has("caption", "hashtag", "title do", "title banao"):
+        return "caption"
+    if has("script likho", "script banao", "script chahiye", "script do"):
+        return "script"
+    if has("video edit", "edit karo", "editing karo", "trim", "cut karo",
+           "zoom karo", "caption lagao", "headline lagao", "patti lagao",
+           "reel banao", "shorts banao", "9:16", "blur", "music lagao"):
+        return "edit"
+    if "video" in kinds:
+        return "video_choice"
+    if "photo" in kinds and "audio" in kinds:
+        return "photo_video"
+    if "photo" in kinds:
+        return "photo_choice"
+    return "chat"
+
+
+def _clean_topic(text):
+    """Command wale shabd hata kar asli topic nikalo."""
+    t = (text or "").strip()
+    if ":" in t:
+        head, tail = t.split(":", 1)
+        if len(head) < 40 and tail.strip():
+            return tail.strip()
+    for phrase in ("channel idea do", "channel ke liye idea do", "idea do",
+                   "ideas do", "channel analyse karo", "channel analyze karo",
+                   "channel analysis karo", "script banao", "script likho",
+                   "script do", "hook do", "hook banao", "caption banao",
+                   "caption do", "editing plan do", "video idea do",
+                   "awaaz banao", "awaz banao", "voice banao", "voiceover banao",
+                   "browsing karo", "browser me", "par", "ke liye", "mujhe",
+                   "please", "bhai", "karo", "do"):
+        t = re.sub(r"(?i)\b" + re.escape(phrase) + r"\b", " ", t)
+    return " ".join(t.split()).strip(" :-")
+
+
+def _add_msg(chat, role, text, result=None):
+    msg = {"role": role, "text": text or ""}
+    if result:
+        rid = f"r{int(time.time()*1000)}_{len(st.session_state.get('chat_results', {}))}"
+        st.session_state.setdefault("chat_results", {})[rid] = result
+        msg["result"] = rid
+    chat["msgs"].append(msg)
+    return msg
+
+
+def _msg_parts(m):
+    if isinstance(m, dict):
+        return m.get("role", "assistant"), m.get("text", ""), m.get("result")
+    return m[0], m[1], None
+
+
+def _render_result(rid):
+    r = st.session_state.get("chat_results", {}).get(rid)
+    if not r:
+        return
+    if r["kind"] == "video":
+        st.video(r["data"])
+        st.download_button("⬇️ Video download karo", r["data"],
+                           r.get("filename", "mr-chhote-video.mp4"),
+                           mime="video/mp4", type="primary",
+                           key=f"dl_{rid}")
+    elif r["kind"] == "audio":
+        st.audio(r["data"], format="audio/mp3")
+        st.download_button("⬇️ MP3 download karo", r["data"],
+                           r.get("filename", "mr-chhote-voice.mp3"),
+                           mime="audio/mpeg", type="primary", key=f"dl_{rid}")
+    elif r["kind"] == "image":
+        st.image(r["data"])
+        st.download_button("⬇️ Photo download karo", r["data"],
+                           r.get("filename", "thumbnail.jpg"),
+                           mime="image/jpeg", type="primary", key=f"dl_{rid}")
+    elif r["kind"] == "text":
+        st.download_button("⬇️ Download (.txt)", r["data"],
+                           r.get("filename", "mr-chhote.txt"),
+                           mime="text/plain", key=f"dl_{rid}")
+
+
+def _save_bytes(td, item, name):
+    ext = os.path.splitext(item["name"])[1] or ".bin"
+    path = os.path.join(td, name + ext)
+    with open(path, "wb") as f:
+        f.write(item["data"])
+    return path
+
+
+def _parse_edit(text):
+    t = (text or "").lower()
+    if "16:9" in t or "youtube" in t or "lambi video" in t:
+        fmt = "16:9 YouTube (1920x1080)" if "1080" in t else "16:9 Halka (1280x720)"
+    elif "1:1" in t or "square" in t:
+        fmt = "1:1 Square (1080x1080)"
+    else:
+        fmt = "9:16 Reel/Shorts (1080x1920)" if "1080" in t else "9:16 Chhota/Reel halka (720x1280)"
+    trim_start, trim_end = 0.0, None
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(?:se|-|to)\s*(\d+(?:\.\d+)?)\s*(?:second|sec|s\b)", t)
+    if m:
+        trim_start, trim_end = float(m.group(1)), float(m.group(2))
+    else:
+        m = re.search(r"(?:pehle|first)\s*(\d+(?:\.\d+)?)\s*(?:second|sec)", t)
+        if m:
+            trim_end = float(m.group(1))
+    zoom = 1.3 if "zoom" in t else 1.0
+    headline = ""
+    m = re.search(r'["“]([^"”]{2,60})["”]', text or "")
+    if m:
+        headline = m.group(1)
+    else:
+        m = re.search(r"(?i)(?:headline|patti(?:\s*text)?)\s*[:\-]\s*(.+)", text or "")
+        if m:
+            headline = m.group(1).strip().splitlines()[0][:60]
+    captions = []
+    m = re.search(r"(?is)captions?\s*[:\-]\s*(.+)", text or "")
+    if m:
+        captions = [ln.strip() for ln in m.group(1).splitlines() if ln.strip()]
+    return {"fmt": fmt, "trim_start": trim_start, "trim_end": trim_end,
+            "zoom": zoom, "headline": headline, "captions": captions,
+            "blur": "blur" in t}
+
+
+def _do_edit(chat, text, files):
+    import editor
+    video = next(f for f in files if f["kind"] == "video")
+    music = next((f for f in files if f["kind"] == "audio"), None)
+    opt = _parse_edit(text)
+    with tempfile.TemporaryDirectory() as td:
+        vp = _save_bytes(td, video, "input")
+        mp = _save_bytes(td, music, "music") if music else None
+        out = os.path.join(td, "edited.mp4")
+        editor.edit_video(vp, out, fmt=opt["fmt"],
+                          trim_start=opt["trim_start"],
+                          trim_end=opt["trim_end"], zoom=opt["zoom"],
+                          headline=opt["headline"],
+                          caption_lines=opt["captions"], music_path=mp,
+                          blur_bg=opt["blur"])
+        data = open(out, "rb").read()
+    _add_msg(chat, "assistant",
+             f"Ho gaya! Video edit kar di ({opt['fmt']}). "
+             "Neeche dekho aur download kar lo. "
+             "Aur badlav chahiye to bolo — jaise: trim 5 se 20 second, "
+             "zoom karo, headline: \"mera text\", 16:9 karo.",
+             {"kind": "video", "data": data, "filename": "edited-video.mp4"})
+
+
+def _do_analyse(chat, text, files):
+    import video_reader as vr
+    video = next((f for f in files if f["kind"] == "video"), None)
+    url = re.search(r"https?://\S+", text or "")
+    with tempfile.TemporaryDirectory() as td:
+        if video:
+            path, title = _save_bytes(td, video, "input"), video["name"]
+        elif url:
+            path, title = vr.download_youtube(url.group(0), td)
+        else:
+            _add_msg(chat, "assistant",
+                     "Video analyse karne ke liye neeche **+ button** se "
+                     "video lagao, ya YouTube link bhejo. Phir main script, "
+                     "matlab, engagement — sab bataunga.")
+            st.session_state["pending_intent"] = "analyse"
+            return
+        r = vr.read_video(path, title)
+    full = (f"## Video Analysis\n\n{r['analysis']}\n\n"
+            f"## Engagement\n\n{r.get('engagement', '')}\n\n"
+            f"## Script / Transcript\n{r['transcript_note']}\n\n"
+            f"{r['transcript'] or '(awaaz ka text nahi mila)'}")
+    _add_msg(chat, "assistant",
+             f"Video padh liya — lambai "
+             f"{int(r['duration']//60)}:{int(r['duration']%60):02d} minute.\n\n"
+             + full,
+             {"kind": "text", "data": full, "filename": "video-analysis.txt"})
+
+
+def _do_thumbnail(chat, text, files):
+    import editor
+    video = next((f for f in files if f["kind"] == "video"), None)
+    if not video:
+        _add_msg(chat, "assistant",
+                 "Thumbnail ke liye **+ button** se video lagao aur bolo "
+                 "thumbnail par kya likhna hai — jaise: thumbnail banao "
+                 "\"bada text\".")
+        st.session_state["pending_intent"] = "thumbnail"
+        return
+    opt = _parse_edit(text)
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(?:second|sec)", (text or "").lower())
+    with tempfile.TemporaryDirectory() as td:
+        vp = _save_bytes(td, video, "input")
+        out = os.path.join(td, "thumbnail.jpg")
+        editor.make_thumbnail(vp, out,
+                              at_second=float(m.group(1)) if m else 1.0,
+                              headline=opt["headline"])
+        data = open(out, "rb").read()
+    _add_msg(chat, "assistant", "Thumbnail ready hai! Neeche se download kar lo.",
+             {"kind": "image", "data": data, "filename": "thumbnail.jpg"})
+
+
+def _do_voice(chat, text, files):
+    import voices
+    spoken = ""
+    txt_file = next((f for f in files if f["kind"] == "text"), None)
+    if txt_file:
+        spoken = txt_file["data"].decode("utf-8", "ignore").strip()
+    if not spoken:
+        spoken = _clean_topic(text)
+    if len(spoken) < 4:
+        _add_msg(chat, "assistant",
+                 "Awaaz ke liye text bhejo — jaise: awaaz banao: "
+                 "नमस्कार दोस्तों, आज हम बात करेंगे... "
+                 "(ladies/gents bhi bol sakte ho)")
+        st.session_state["pending_intent"] = "voice"
+        return
+    t = (text or "").lower()
+    label = ("👨 Madhur — Hindi (gents)" if any(
+        w in t for w in ("gents", "mard", "ladka", "male"))
+        else "👩 Swara — Hindi (ladies)")
+    data, used = voices.make_voice(spoken, label, "🤖 Auto — text ke matlab se")
+    _add_msg(chat, "assistant",
+             f"Awaaz ban gayi ({label}, style: {used}). Suno aur download kar lo.",
+             {"kind": "audio", "data": data, "filename": "mr-chhote-voice.mp3"})
+
+
+def _do_photo_video(chat, text, files):
+    import editor
+    photos = [f for f in files if f["kind"] == "photo"]
+    audio = next((f for f in files if f["kind"] == "audio"), None)
+    if not photos:
+        _add_msg(chat, "assistant",
+                 "Photo se video ke liye **+ button** se photo lagao. "
+                 "Saath me awaaz (MP3) lagao, ya script likh do — "
+                 "awaaz main bana dunga.")
+        st.session_state["pending_intent"] = "photo_video"
+        return
+    with tempfile.TemporaryDirectory() as td:
+        pp = [_save_bytes(td, p, f"photo{i:02d}") for i, p in enumerate(photos)]
+        if audio:
+            vp = _save_bytes(td, audio, "voice")
+        else:
+            script = _clean_topic(text)
+            if len(script) < 10:
+                _add_msg(chat, "assistant",
+                         "Photo mil gayi. Ab script likh do (awaaz main "
+                         "banaunga) ya MP3 awaaz lagao — phir video banega.")
+                st.session_state["pending_files"] = files
+                st.session_state["pending_intent"] = "photo_video"
+                return
+            import voices
+            data, _used = voices.make_voice(
+                script, "👩 Swara — Hindi (ladies)",
+                "🤖 Auto — text ke matlab se")
+            vp = os.path.join(td, "voice.mp3")
+            open(vp, "wb").write(data)
+        opt = _parse_edit(text)
+        out = os.path.join(td, "photo-video.mp4")
+        editor.photos_to_video(pp, vp, out, fmt=opt["fmt"],
+                               headline=opt["headline"],
+                               caption_lines=opt["captions"])
+        data = open(out, "rb").read()
+    _add_msg(chat, "assistant",
+             "Photo video ready hai! Neeche dekho aur download kar lo.",
+             {"kind": "video", "data": data, "filename": "photo-video.mp4"})
+
+
+def _run_task(chat, text, files):
+    """Chat ka kaam karo. True = kaam ho gaya (rerun karo), False = aam chat."""
+    kinds = [f["kind"] for f in files]
+    pending = st.session_state.get("pending_intent")
+    intent = detect_intent(text, kinds)
+    if pending and intent == "chat":
+        intent = pending
+    if files or intent != "chat":
+        st.session_state["pending_intent"] = None
+    topic = _clean_topic(text)
+
+    if intent == "browser":
+        task = topic if len(topic) > 3 else ""
+        if not task:
+            _add_msg(chat, "assistant",
+                     "Browsing ke liye batao kya karna hai — jaise: "
+                     "google par aaj ka mausam check karo. "
+                     "Captcha/OTP aaya to main rukunga, aap bharoge, "
+                     "phir Resume.")
+            st.session_state["pending_intent"] = "browser"
+            return True
+        import browser_agent as ba
+        ba.start_task(task)
+        _add_msg(chat, "assistant",
+                 f"Browsing shuru kar di: {task}\n"
+                 "Live browsing wale page par le ja raha hoon.")
+        st.session_state.page = "browser"
+        return True
+    if intent == "upload":
+        _add_msg(chat, "assistant",
+                 "Upload page khol raha hoon — wahan video, title, "
+                 "description bharo aur Haan tick karke upload karo.")
+        st.session_state.page = "upload"
+        return True
+    if intent == "channel_idea":
+        _add_msg(chat, "assistant", ai_helper.channel_ideas(topic))
+        return True
+    if intent == "channel_analysis":
+        if len(topic) < 3:
+            _add_msg(chat, "assistant",
+                     "Channel analyse ke liye channel ka naam/topic bhejo — "
+                     "jaise: channel analyse karo: comedy shorts channel")
+            st.session_state["pending_intent"] = "channel_analysis"
+            return True
+        _add_msg(chat, "assistant", ai_helper.channel_analysis(topic))
+        return True
+    if intent in ("script", "hook", "caption", "edit_plan"):
+        if len(topic) < 3:
+            _add_msg(chat, "assistant",
+                     "Topic batao — jaise: script banao: gaon ki kahani")
+            st.session_state["pending_intent"] = intent
+            return True
+        fn = {"script": lambda: ai_helper.script(topic, 1, "Reel/Shorts"),
+              "hook": lambda: ai_helper.hooks(topic),
+              "caption": lambda: ai_helper.caption_hashtags(topic),
+              "edit_plan": lambda: ai_helper.edit_plan(topic, 30)}[intent]
+        out = fn()
+        _add_msg(chat, "assistant", out,
+                 {"kind": "text", "data": out, "filename": f"{intent}.txt"})
+        return True
+    if intent == "voice":
+        _do_voice(chat, text, files)
+        return True
+    if intent == "analyse":
+        _do_analyse(chat, text, files)
+        return True
+    if intent == "thumbnail":
+        _do_thumbnail(chat, text, files)
+        return True
+    if intent == "photo_video":
+        _do_photo_video(chat, text, files)
+        return True
+    if intent == "edit":
+        if "video" not in kinds:
+            _add_msg(chat, "assistant",
+                     "Video edit ke liye neeche **+ button** se video lagao. "
+                     "Saath me bolo kaisa edit chahiye — jaise: 9:16 reel "
+                     "banao, trim 5 se 20 second, zoom karo, "
+                     "headline: \"mera text\". Music MP3 bhi laga sakte ho.")
+            st.session_state["pending_intent"] = "edit"
+            st.session_state["pending_text"] = text
+            return True
+        _do_edit(chat, text, files)
+        return True
+    if intent == "video_choice":
+        st.session_state["pending_files"] = files
+        _add_msg(chat, "assistant",
+                 "Video mil gaya. Kya karna hai? Neeche option chuno, ya "
+                 "likh kar bolo — edit karo / analyse karo / thumbnail banao.")
+        return True
+    if intent == "photo_choice":
+        if any(w in (text or "").lower() for w in
+               ("kya hai", "batao", "analyse", "analyze", "dekho")):
+            photo = next(f for f in files if f["kind"] == "photo")
+            ext = os.path.splitext(photo["name"])[1].lower()
+            mime = "image/png" if ext == ".png" else "image/jpeg"
+            _add_msg(chat, "assistant",
+                     ai_helper.describe_image(photo["data"], mime, text))
+            return True
+        st.session_state["pending_files"] = files
+        _add_msg(chat, "assistant",
+                 "Photo mil gayi. Kya karna hai? Neeche option chuno — "
+                 "photo se video banao (script likhna hoga), ya photo "
+                 "analyse karo.")
+        return True
+    if files and "text" in kinds:
+        txt = next(f for f in files if f["kind"] == "text")
+        body = txt["data"].decode("utf-8", "ignore")[:6000]
+        _add_msg(chat, "assistant",
+                 agent.ask(f"Is file ka matlab/summary Hinglish me batao:\n{body}"))
+        return True
+    return False
+
+
 def _stream_reply(chat, prompt):
     """Jawab streaming me dikhao — pehla shabd turant, intezaar nahi."""
     try:
@@ -245,47 +697,120 @@ def _stream_reply(chat, prompt):
     except Exception:
         reply = agent.ask(prompt)
         st.markdown(_clean_reply(reply))
-    chat["msgs"].append(("assistant", _clean_reply(reply or "")))
+    _add_msg(chat, "assistant", _clean_reply(reply or ""))
+
+
+def _handle_message(chat, text, files):
+    """Ek message: file + kaam ho to tool chalao, warna aam chat."""
+    if st.session_state.get("pending_files") and not files:
+        # Pehle lagi photo/video ke saath ab script/hukm aaya hai
+        files = st.session_state.pop("pending_files")
+    names = ", ".join(f["name"] for f in files)
+    shown = text or (f"📎 {names}" if names else "")
+    if names and text:
+        shown = f"{text}\n📎 {names}"
+    _add_msg(chat, "user", shown)
+    if len(chat["msgs"]) == 1:
+        chat["title"] = (text or names or "Nayi chat")[:38]
+    try:
+        with st.spinner("Mr Chhote kaam kar raha hai..."):
+            done = _run_task(chat, text, files)
+    except Exception as e:
+        _add_msg(chat, "assistant",
+                 f"Ye kaam nahi hua: {_safe_error(e)}\n"
+                 "File chhoti karke ya dusri tarah bol kar phir try karo.")
+        done = True
+    if done:
+        st.rerun()
+    _stream_reply(chat, text)
 
 
 def page_chat():
     chat = st.session_state.chats[st.session_state.active_chat]
     if not chat["msgs"]:
         st.markdown('<div class="mc-empty"><h1>Aaj kya karna hai?</h1>'
-                    '</div>',
-                    unsafe_allow_html=True)
-        chips = ["Kuch likhne me madad karo", "Ek kahani sunao",
-                 "Aaj ka mausam batao", "Ek achha sa idea do"]
-        cols = st.columns(2)
+                    '</div>', unsafe_allow_html=True)
+        chips = ["🎬 Video edit karo", "📖 Video analyse karo",
+                 "💡 Channel idea do", "📝 Script banao",
+                 "🎤 Awaaz banao", "🌐 Browsing karo"]
+        cols = st.columns(3)
         for i, chip in enumerate(chips):
-            if cols[i % 2].button(chip, key=f"chip_{i}",
+            if cols[i % 3].button(chip, key=f"chip_{i}",
                                   use_container_width=True):
-                chat["msgs"].append(("user", chip))
-                chat["title"] = chip
-                st.session_state["pending_reply"] = True
-                st.rerun()
-    for role, text in chat["msgs"][-40:]:
+                _handle_message(chat, chip[2:], [])
+    for m in chat["msgs"][-40:]:
+        role, text, rid = _msg_parts(m)
         if role == "user":
-            st.markdown(f'<div class="mc-user"><div>{html.escape(text)}</div></div>',
-                        unsafe_allow_html=True)
+            st.markdown(
+                f'<div class="mc-user"><div>{html.escape(text)}</div></div>',
+                unsafe_allow_html=True)
         else:
             st.markdown(_clean_reply(text))
-    if st.session_state.get("pending_reply"):
-        st.session_state["pending_reply"] = False
-        _stream_reply(chat, chat["msgs"][-1][1])
-    msg = st.chat_input("Mr Chhote se bolo...")
-    if msg:
-        # Rerun ka intezaar nahi: bubble turant, jawab streaming me turant
-        chat["msgs"].append(("user", msg))
-        if len(chat["msgs"]) == 1:
-            chat["title"] = msg[:38]
-        st.markdown(f'<div class="mc-user"><div>{html.escape(msg)}</div></div>',
-                    unsafe_allow_html=True)
-        _stream_reply(chat, msg)
+            if rid:
+                _render_result(rid)
+    # Lagi hui video/photo ke option button
+    pending_files = st.session_state.get("pending_files") or []
+    kinds = [f["kind"] for f in pending_files]
+    if "video" in kinds:
+        c1, c2, c3 = st.columns(3)
+        if c1.button("🎬 Video edit karo", key="pf_edit",
+                     use_container_width=True):
+            files = st.session_state.pop("pending_files")
+            _handle_message(chat, "video edit karo 9:16 reel banao", files)
+        if c2.button("📖 Video analyse karo", key="pf_analyse",
+                     use_container_width=True):
+            files = st.session_state.pop("pending_files")
+            _handle_message(chat, "video analyse karo", files)
+        if c3.button("🖼️ Thumbnail banao", key="pf_thumb",
+                     use_container_width=True):
+            files = st.session_state.pop("pending_files")
+            _handle_message(chat, "thumbnail banao", files)
+    elif "photo" in kinds:
+        c1, c2 = st.columns(2)
+        if c1.button("🎞️ Photo se video banao", key="pf_pvideo",
+                     use_container_width=True):
+            st.session_state["pending_intent"] = "photo_video"
+            _add_msg(chat, "assistant",
+                     "Script likh do — awaaz main bana kar photo video "
+                     "bana dunga. Ya MP3 awaaz + button se lagao.")
+            st.rerun()
+        if c2.button("🔍 Photo analyse karo", key="pf_panalyse",
+                     use_container_width=True):
+            files = st.session_state.pop("pending_files")
+            _handle_message(chat, "photo analyse karo, kya hai batao", files)
+    # + button ke saath chat input (photo/video/audio lagao)
+    submission = None
+    try:
+        submission = st.chat_input(
+            "Mr Chhote se bolo... (+ se photo/video lagao)",
+            accept_file="multiple",
+            file_type=["mp4", "mov", "webm", "mkv", "jpg", "jpeg", "png",
+                       "webp", "mp3", "wav", "m4a", "txt"])
+    except TypeError:
+        with st.expander("➕ Photo / Video / Audio lagao", expanded=False):
+            up = st.file_uploader(
+                "File chuno", accept_multiple_files=True,
+                type=["mp4", "mov", "webm", "mkv", "jpg", "jpeg", "png",
+                      "webp", "mp3", "wav", "m4a", "txt"],
+                key="chat_up_fallback")
+            st.session_state["chat_fallback_files"] = _read_files(up)
+        submission = st.chat_input("Mr Chhote se bolo...")
+    if submission:
+        if isinstance(submission, str):
+            text, files = submission, st.session_state.pop(
+                "chat_fallback_files", [])
+        else:
+            text = getattr(submission, "text", "") or ""
+            files = _read_files(getattr(submission, "files", []))
+        if text or files:
+            _handle_message(chat, text, files)
     if chat["msgs"] and st.button("🗑️ Ye chat saaf karo", key="chat_clear"):
         chat["msgs"] = []
         chat["title"] = "Nayi chat"
+        st.session_state.pop("pending_files", None)
+        st.session_state.pop("pending_intent", None)
         st.rerun()
+
 
 def page_script():
     st.subheader("Script / Hook / Caption banao")

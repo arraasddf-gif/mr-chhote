@@ -24,7 +24,7 @@ MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemma-4-31b-it"]
 _SESSION = requests.Session()  # connection reuse = tez
 
 
-def ask(prompt, system="Tum Abdul ke video editing helper ho. Hinglish me short, kaam ki baat likho.",
+def ask(prompt, system="Tum Mr Chhote ho, sabke video/content helper. User ka naam mat lo jab tak wo khud na bataye. Hinglish me short, kaam ki baat likho.",
         timeout=30, max_tokens=2048):
     key = _clean_key()
     if not key:
@@ -79,3 +79,57 @@ def edit_plan(topic, seconds=30):
         f"'{topic}' ki {seconds} second video ki editing plan do: second-by-second "
         "kya dikhe, kahan zoom/cut/caption aaye, hook kahan, music kaisa, "
         "aakhir me kya. Table jaisi saaf list me do.")
+
+
+def channel_ideas(topic=""):
+    """Channel/content ke liye practical idea list (chat se seedha)."""
+    return ask(
+        f"Ek naye creator ke liye channel/content ideas do. Topic/niche: "
+        f"'{topic or 'jo abhi chal raha hai, kam budget me ho sake'}'. Hinglish me do:\n"
+        "1. 5 channel idea — naam, kiske liye, kyun chalega\n"
+        "2. Har idea ke pehle 5 video ke title\n"
+        "3. Kaunsa idea sabse aasan aur jaldi grow karega, kyun\n"
+        "4. Pehle 7 din ka simple plan\n"
+        "Jhoothe number/income ke daave bilkul nahi, practical baat karo.",
+        timeout=45, max_tokens=3000)
+
+
+def channel_analysis(topic=""):
+    """Channel ka analysis + sudhar plan (chat se seedha)."""
+    return ask(
+        f"Is channel/topic ka analysis karo: '{topic}'. Hinglish me do:\n"
+        "1. Channel kis baare me lagta hai, audience kaun hai\n"
+        "2. Mazboot baatein (kya sahi chal raha hoga)\n"
+        "3. Kamzor baatein (views kyun ruk sakte hain)\n"
+        "4. Title/thumbnail/hook me sudhar — example ke saath\n"
+        "5. Agle 10 video ke idea\n"
+        "6. 30 din ka growth plan (roz/hafte kya post kare)\n"
+        "Jo jaankari nahi di gayi, use pakka mat bolo — 'agar aisa hai to' karke likho. "
+        "Jhoothe number/daave nahi.",
+        timeout=45, max_tokens=3000)
+
+
+def describe_image(data, mime="image/jpeg", question=""):
+    """Photo dekho aur batao (chat me photo lagane par)."""
+    import base64
+    key = _clean_key()
+    if not key:
+        return "GEMINI_API_KEY set nahi hai, photo analysis nahi hoga."
+    prompt = question or "Is photo me kya hai? Hinglish me batao, aur is photo se video/thumbnail ka idea bhi do."
+    parts = [{"text": prompt},
+             {"inline_data": {"mime_type": mime,
+                              "data": base64.b64encode(data).decode()}}]
+    last_err = ""
+    for model in MODELS:
+        try:
+            r = _SESSION.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+                json={"contents": [{"parts": parts}]}, timeout=(3, 45))
+            if r.status_code == 429:
+                last_err = f"{model} limit khatm"; continue
+            r.raise_for_status()
+            return r.json()["candidates"][0]["content"]["parts"][0]["text"]
+        except Exception as e:
+            last_err = f"{model}: {_safe_error(e, key)}"; continue
+    return f"Sab model fail/limit: {last_err}. Thodi der baad phir try karo."
