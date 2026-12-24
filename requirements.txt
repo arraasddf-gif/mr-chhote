@@ -1,5 +1,12 @@
-streamlit>=1.30
+streamlit>=1.37
 requests>=2.31
+Pillow>=10.0
+yt-dlp>=2024.1
+edge-tts>=6.1
+gTTS>=2.5
+playwright>=1.44
 google-api-python-client>=2.0
 google-auth-oauthlib>=1.0
-Pillow>=10.0
+# Optional: Video Reader me awaaz ka transcript chahiye to ye bhi lagao
+# (bada hai, free CPU par slow chalega)
+# faster-whisper>=1.0

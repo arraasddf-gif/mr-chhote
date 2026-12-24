@@ -1,33 +1,112 @@
-# Mr Chhote (मिस्टर छोटे) — Free Agent
+# Mr Chhote (मिस्टर छोटे) — Sab Software Ek Jagah
 
-Left side chatting, right side Script / Video. Gemini model switch:
-Flash (20/din) → Flash-Lite (500/din) → Gemma (14,400/din).
-Ek ki limit khatm to dusra khud chalega.
+Abdul ke saare software ab **ek hi app** me hain. Left side chatting hamesha
+chalti rahegi, right side tabs me saara kaam hoga.
 
-## Deploy — Streamlit Cloud + GitHub (free, card nahi)
+## Kya-kya hai (tabs)
 
-1. **GitHub account** banao (github.com), naya repository `mr-chhote` banao.
-2. Is folder ki saari file repo me upload karo
-   (`.github/workflows/render-video.yml` bhi, folder ke saath).
+| Tab | Kaam |
+|---|---|
+| 💬 Chatting (left) | Mr Chhote se baat, yaad (memory) ke saath |
+| 📝 Script | Topic se script, hook, caption/title/hashtag, editing plan |
+| 📖 Video Reader | Video padho — Script Nikalna, Matlab Samajhna, Analysis, Engagement (hook/retention/viral/bore/sudhar), Frames |
+| 🎬 AI Video Editor | Video edit (trim/zoom/caption/patti/music/9:16-16:9), Photo+Voice video, Thumbnail |
+| 🎤 Voice Studio | Text se voice — 4 ladies + 4 gents, Storytelling/News/Vlog/Emotional/Auto tone |
+| 🌐 Browser Agent | Browsing live dikhegi, click/type/scroll khud karega; captcha/OTP/login par rukega, aap takeover karke bharoge, phir Resume; submit/payment se pehle aapki Haan |
+| ⬆️ Upload | YouTube / Instagram upload (API se, token lagana hoga) |
+
+AI dimaag: Gemini model switch — Flash (20 request/din) → Flash-Lite
+(500/din) → Gemma (14,400/din). Ek ki limit khatm to dusra khud chalega.
+
+## Deploy — GitHub + Streamlit Cloud (free, card nahi)
+
+1. **GitHub** (github.com) par naya repository banao, naam `mr-chhote`.
+2. Is folder ki **saari file** repo me upload karo — `.github` folder,
+   `packages.txt`, `requirements.txt`, `.streamlit` folder bhi.
+   (`.gitignore` ki wajah se `secrets.toml` aur `memory.db` upload nahi honge,
+   ye sahi hai.)
 3. **Gemini API key** lo: aistudio.google.com → Get API key.
-   Key chat me mat bhejo.
-4. **Streamlit Cloud**: share.streamlit.io → GitHub se login →
-   New app → repo `mr-chhote`, main file `streamlit_app.py` → Deploy.
-5. App ke **Settings → Secrets** me ye dalo:
-   GEMINI_API_KEY = "yahan-apni-key"
-6. App khulega — left chatting, right script/video.
+   **Key chat me ya GitHub me kabhi mat dalo.**
+4. **Streamlit Cloud**: share.streamlit.io → GitHub se login → New app →
+   repo `mr-chhote`, main file `streamlit_app.py` → Deploy.
+5. App ke **Settings → Secrets** me ye dalo (apni asli key ke saath):
 
-## Video render — GitHub Actions (free bada CPU)
+   ```
+   GEMINI_API_KEY = "yahan-apni-key-dalo"
+   ```
 
-1. Repo ke `render_input/` folder me dalo: photos (01.jpg, 02.jpg...
+6. App khulega — left chatting, right saare tabs. Link bookmark kar lo.
+
+## Apne PC par chalao (Browser Agent ke liye sabse best)
+
+PC par browser dikhega aur captcha/OTP par **asli mouse se takeover** hoga.
+
+```
+pip install -r requirements.txt
+playwright install chromium
+```
+
+Phir `.streamlit/secrets.toml.example` ko copy karke
+`.streamlit/secrets.toml` banao aur usme apni key dalo. Phir:
+
+- Windows: `run_local.bat` double-click karo
+- Mac/Linux: `bash run_local.sh`
+
+(FFmpeg bhi chahiye video ke liye — ffmpeg.org se lagao.)
+
+## Badi video render — GitHub Actions (free bada CPU)
+
+1. Repo ke `render_input/` folder me dalo: photos (`01.jpg`, `02.jpg`...
    narration order me), `voice.mp3`, chaaho to `music.mp3`.
 2. GitHub repo → **Actions** tab → "Mr Chhote Video Render" →
    **Run workflow** → headline likho → Run.
 3. Khatm hone par neeche **Artifacts** se `mr-chhote-video` download karo.
    720p, 5 minute tak, transparent patti + patli white line + headline.
 
-## Sach baat (limit)
-- Streamlit free app 12 ghante bina use ke so jata hai, kholne par jag jata hai.
-- Smart model sirf 20 request/din, phir Lite/Gemma (kam smart).
-- Video render GitHub Actions se karo, Streamlit par slow hoga.
-- Upload YouTube/Instagram API se hoga (`upload.py`), browser se nahi.
+## Upload tab ke token (optional, baad me)
+
+- **YouTube**: Google Cloud Console → YouTube Data API v3 on → OAuth client
+  → refresh token. Secrets me `YT_CLIENT_ID`, `YT_CLIENT_SECRET`,
+  `YT_REFRESH_TOKEN` dalo. Free quota lagbhag 6 upload/din.
+- **Instagram**: Business/Creator account + Facebook Page linked ho.
+  Secrets me `IG_USER_ID`, `IG_ACCESS_TOKEN` dalo. Video ka public URL
+  chahiye, file nahi chalegi.
+- Token na ho to koi baat nahi — video download karke manual upload karo.
+
+## Sach baat (limit, pehle se jaan lo)
+
+- **Streamlit free app** 12 ghante bina use ke so jata hai, kholne par jag
+  jata hai (1 minute lag sakta hai). RAM kam hai — **Browser Agent cloud par
+  slow/crash ho sakta hai** aur wahan asli mouse takeover nahi milta,
+  takeover panel se element chun kar click/type karna hoga. Browser Agent
+  **PC par chalana best hai**.
+- **Gemini free limit**: smart model sirf 20 request/din, phir Lite/Gemma
+  (kam smart). Browser Agent ka har step = 1 request.
+- **Video Reader**: awaaz ka transcript chahiye to `requirements.txt` me
+  `faster-whisper` wali line ka `#` hatao (bada hai, free CPU par slow).
+  Bina uske frames se matlab/analysis/engagement milega, boli script nahi.
+  Ek video = 2 Gemini request (analysis + engagement).
+- **Voice Studio**: free awaaz hai, koi key nahi chahiye. Hindi Devanagari
+  text sabse saaf bolta hai. Ek baar me 8000 akshar tak.
+- **Editing**: captions ka time barabar baantta hai, awaaz se khud match
+  nahi karta. Free CPU par 1080p lambi video slow hogi — halka format ya
+  GitHub Actions render use karo.
+- **Browser Agent sirf positive kaam karega** — spam, fake views, botting,
+  hacking, captcha-bypass par saaf mana karega. Password/OTP khud kabhi
+  type nahi karta, captcha solve nahi karta — wahan aapko bharna hoga.
+  Kuch site bot-browser rok deti hain, wahan login/captcha baar-baar aayega.
+- Ye sab **free hai, lekin lifetime-free ki guarantee koi nahi deta** —
+  free limit kal badal sakti hai.
+
+## File kaunsi kis kaam ki
+
+- `streamlit_app.py` — poori app (left chat + right tabs)
+- `agent.py` — chat + memory + script ka dimaag
+- `ai_helper.py` — script/hook/caption/editing-plan
+- `video_reader.py` — video padhna (frames + analysis + engagement)
+- `editor.py` — FFmpeg editing engine
+- `video.py` — GitHub Actions wala photo+voice video builder
+- `voices.py` — 8 awaaz + style/tone
+- `browser_agent.py` + `gemini_brain.py` + `guardrails.py` — browser agent
+- `upload.py` — YouTube/Instagram upload
+- `requirements.txt` / `packages.txt` — Streamlit Cloud ke liye

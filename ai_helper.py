@@ -1,0 +1,62 @@
+"""AI madad: Gemini rotation (Flash -> Flash-Lite -> Gemma).
+Key sirf env / st.secrets se aati hai, code me koi secret nahi.
+Key na ho to editing phir bhi chalegi, sirf AI suggestion nahi milega.
+"""
+import os
+import requests
+
+MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemma-4-31b-it"]
+
+
+def ask(prompt, system="Tum Abdul ke video editing helper ho. Hinglish me short, kaam ki baat likho."):
+    key = os.environ.get("GEMINI_API_KEY", "")
+    if not key:
+        return ("GEMINI_API_KEY set nahi hai, isliye AI suggestion nahi mila. "
+                "Video editing bina key ke bhi chalegi. README dekho.")
+    last_err = ""
+    for model in MODELS:  # ek ki limit khatm (429) to dusra model
+        try:
+            r = requests.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+                json={"contents": [{"parts": [{"text": f"{system}\n\n{prompt}"}]}]},
+                timeout=60)
+            if r.status_code == 429:
+                last_err = f"{model} limit khatm"
+                continue
+            r.raise_for_status()
+            text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+            return f"[{model}]\n{text}"
+        except Exception as e:
+            last_err = f"{model}: {e}"
+            continue
+    return f"Sab model fail/limit: {last_err}. Thodi der baad phir try karo."
+
+
+def script(topic, minutes=1, style="Reel/Shorts"):
+    words = max(40, int(minutes * 130))
+    return ask(
+        f"'{topic}' par {style} ke liye lagbhag {words} shabd ki Hindi script likho. "
+        "Pehli 2 second me zor-daar hook, beech me suspense/kaam ki baat, aakhir me "
+        "comment/follow ki line. Har hisse ke aage [PHOTO/VIDEO: kya dikhega] aur "
+        "[CAPTION: screen par bada text] likho taaki editing aasan ho.")
+
+
+def hooks(topic):
+    return ask(
+        f"'{topic}' video ke liye 7 hook line do. Har hook 8 shabd se chhota, "
+        "pehli 2 second me rokne wala, jhootha daava bilkul nahi. Number laga kar do.")
+
+
+def caption_hashtags(topic, platform="Instagram Reels"):
+    return ask(
+        f"'{topic}' par {platform} ke liye: 1) 3 title option, 2) ek caption "
+        "(2-3 line, Hinglish), 3) 10 hashtag, 4) thumbnail par likhne ke liye "
+        "2-4 shabd ke 3 option. Jhoothe number/daave mat likho.")
+
+
+def edit_plan(topic, seconds=30):
+    return ask(
+        f"'{topic}' ki {seconds} second video ki editing plan do: second-by-second "
+        "kya dikhe, kahan zoom/cut/caption aaye, hook kahan, music kaisa, "
+        "aakhir me kya. Table jaisi saaf list me do.")
