@@ -17,7 +17,8 @@ def _safe_error(err, key=""):
     text = re.sub(r"(?i)(x-goog-api-key|api[_-]?key|key)(\s*[:=]\s*)\S+", r"\1\2[key hidden]", text)
     return text
 
-MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemma-4-31b-it"]
+MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemma-4-31b-it"]
+_SESSION = requests.Session()  # connection reuse = tez
 
 def duration(path):
     out = subprocess.check_output(["ffprobe","-v","error","-show_entries",
@@ -78,10 +79,10 @@ def _gemini(parts):
     last = ""
     for model in MODELS:
         try:
-            r = requests.post(
+            r = _SESSION.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                 headers={"x-goog-api-key": key, "Content-Type":"application/json"},
-                json={"contents":[{"parts":parts}]}, timeout=120)
+                json={"contents":[{"parts":parts}]}, timeout=(3, 60))
             if r.status_code == 429:
                 last = f"{model} limit khatm"; continue
             r.raise_for_status()

@@ -1,6 +1,6 @@
 """Gemini dimaag: screenshot + element list dekh kar agla action decide karta hai.
 
-Model rotation (free limit): Flash -> Flash-Lite -> Gemma.
+Model rotation (free limit): Flash-Lite tez pehle -> Flash -> Gemma.
 Ek ki limit khatm (429) to dusra khud chalega.
 Key env GEMINI_API_KEY se — code me koi secret nahi.
 """
@@ -25,7 +25,8 @@ def _safe_error(err, key=""):
     text = re.sub(r"(?i)(x-goog-api-key|api[_-]?key|key)(\s*[:=]\s*)\S+", r"\1\2[key hidden]", text)
     return text
 
-MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemma-4-31b-it"]
+MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemma-4-31b-it"]
+_SESSION = requests.Session()  # connection reuse = tez
 
 SYSTEM = """Tum Mr Chhote Browser Agent ho. Tum ek asli browser chala rahe ho.
 User ka task pura karna hai, ek-ek step me. Har step par tumhe page ka
@@ -97,12 +98,12 @@ def decide(task: str, history: list, url: str, title: str,
     last_err = ""
     for model in MODELS:
         try:
-            r = requests.post(
+            r = _SESSION.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                 headers={"x-goog-api-key": key, "Content-Type": "application/json"},
                 json={"contents": [{"parts": parts}],
                       "generationConfig": {"temperature": 0.2}},
-                timeout=90,
+                timeout=(3, 30),
             )
             if r.status_code == 429:
                 last_err = f"{model} limit khatm"

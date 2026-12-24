@@ -1,5 +1,14 @@
-"""Free agent core: Gemini rotation + memory. No secrets in code - key from env."""
-import os, re, sqlite3, requests, datetime
+"""Free agent core: Gemini rotation + memory. No secrets in code - key from env.
+
+Speed ke liye:
+- Sabse tez model (Flash-Lite) pehle, phir Flash, phir Gemma.
+- Chat streaming (streamGenerateContent SSE) — jawab shabd-shabd aata hai,
+  poora jawab banne ka intezaar nahi.
+- Chhota timeout, taaki atka model jaldi chhod kar dusra try ho.
+- 'hlo/hello' jaise simple salaam ka jawab bina API call, turant.
+- Jawab me model ka naam nahi lagta.
+"""
+import os, re, json, sqlite3, requests, datetime
 
 
 def _clean_key():
@@ -15,8 +24,27 @@ def _safe_error(err, key=""):
     text = re.sub(r"(?i)(x-goog-api-key|api[_-]?key|key)(\s*[:=]\s*)\S+", r"\1\2[key hidden]", text)
     return text
 
-MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemma-4-31b-it"]  # smart -> lite -> gemma
+# Tez pehle: Flash-Lite (sabse fast) -> Flash -> Gemma
+MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemma-4-31b-it"]
 DB = os.path.join(os.path.dirname(__file__), "memory.db")
+_SESSION = requests.Session()  # connection reuse = har call tez
+
+# Simple salaam — API call ki zaroorat hi nahi, turant jawab
+_GREETINGS = {
+    "hlo", "hello", "hi", "hey", "hii", "hiii", "helo", "namaste",
+    "namaskar", "assalamualaikum", "assalamu alaikum", "salaam", "salam",
+    "ram ram", "jai shree ram", "good morning", "good evening",
+    "good afternoon", "kaise ho", "kese ho", "kya haal hai",
+    "kya hal hai", "aur bhai", "bolo bhai",
+}
+
+def _instant_reply(prompt):
+    """Simple salaam ho to turant jawab, warna None (API chalega)."""
+    p = re.sub(r"[^a-z ]", "", (prompt or "").strip().lower())
+    p = " ".join(p.split())
+    if p in _GREETINGS:
+        return "Arre boss, main Mr Chhote hoon! Boliye, kya madad karoon?"
+    return None
 
 def db():
     c = sqlite3.connect(DB)
@@ -31,31 +59,92 @@ def recall(limit=20):
     c = db(); rows = c.execute("SELECT role,text FROM memory ORDER BY id DESC LIMIT ?", (limit,)).fetchall(); c.close()
     return list(reversed(rows))
 
-def ask(prompt, system="Tum Mr Chhote, Abdul ke helper agent ho. Hinglish me short jawab do."):
+def _payload(prompt, system, max_tokens):
+    history = "\n".join(f"{r}: {t[:500]}" for r, t in recall(6))
+    full = f"{system}\n\nPichli baat:\n{history}\n\nUser: {prompt}"
+    return {"contents": [{"parts": [{"text": full}]}],
+            "generationConfig": {"maxOutputTokens": max_tokens,
+                                 "temperature": 0.7}}
+
+def ask_stream(prompt, system="Tum Mr Chhote, Abdul ke helper agent ho. Hinglish me short jawab do."):
+    """Streaming jawab: text ke tukde (chunks) yield karta hai.
+
+    Pehla shabd jaldi dikhta hai, isliye speed tez lagti hai.
+    Ek model fail/limit ho to dusra khud try hota hai (sirf tab,
+    jab abhi tak kuch yield na hua ho).
+    """
+    instant = _instant_reply(prompt)
+    if instant:  # salaam yaad rakhne ki zaroorat nahi — bilkul turant
+        yield instant
+        return
+    key = _clean_key()
+    if not key:
+        yield "GEMINI_API_KEY set nahi hai. README dekho."
+        return
+    payload = _payload(prompt, system, 1024)
+    last_err = ""
+    for model in MODELS:  # tez pehle; limit khatm (429) to dusra model
+        got = []
+        try:
+            r = _SESSION.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent",
+                params={"alt": "sse"},
+                headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+                json=payload, timeout=(3, 20), stream=True)
+            if r.status_code == 429:
+                last_err = f"{model} limit khatm"; continue
+            r.raise_for_status()
+            for line in r.iter_lines(decode_unicode=True):
+                if not line or not line.startswith("data:"):
+                    continue
+                try:
+                    chunk = json.loads(line[5:].strip())
+                    text = chunk["candidates"][0]["content"]["parts"][0]["text"]
+                except Exception:
+                    continue
+                if text:
+                    got.append(text)
+                    yield text
+            if got:
+                remember("user", prompt); remember("agent", "".join(got))
+                return
+            last_err = f"{model} khaali jawab"
+        except Exception as e:
+            if got:  # aadha jawab aa chuka — wahi rakho, dusra model mat chalao
+                remember("user", prompt); remember("agent", "".join(got))
+                return
+            last_err = f"{model}: {_safe_error(e, key)}"; continue
+    yield f"Sab model fail/limit: {last_err}. Thodi der baad phir try karo."
+
+def ask(prompt, system="Tum Mr Chhote, Abdul ke helper agent ho. Hinglish me short jawab do.",
+        timeout=25, max_tokens=1024):
+    instant = _instant_reply(prompt)
+    if instant:
+        return instant
     key = _clean_key()
     if not key:
         return "GEMINI_API_KEY set nahi hai. README dekho."
-    history = "\n".join(f"{r}: {t}" for r, t in recall(10))
-    full = f"{system}\n\nPichli baat:\n{history}\n\nUser: {prompt}"
+    payload = _payload(prompt, system, max_tokens)
     last_err = ""
-    for model in MODELS:  # ek ki limit khatm (429) to dusra model
+    for model in MODELS:  # tez pehle; limit khatm (429) to dusra model
         try:
-            r = requests.post(
+            r = _SESSION.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                 headers={"x-goog-api-key": key, "Content-Type": "application/json"},
-                json={"contents": [{"parts": [{"text": full}]}]}, timeout=60)
+                json=payload, timeout=(3, timeout))
             if r.status_code == 429:
                 last_err = f"{model} limit khatm"; continue
             r.raise_for_status()
             text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
             remember("user", prompt); remember("agent", text)
-            return f"[{model}]\n{text}"
+            return text
         except Exception as e:
             last_err = f"{model}: {_safe_error(e, key)}"; continue
-    return f"Sab model fail/limit: {last_err}. Kal phir try karo ya paid key lo."
+    return f"Sab model fail/limit: {last_err}. Thodi der baad phir try karo."
 
 def script(topic, minutes=5):
     words = minutes * 130
     return ask(f"'{topic}' par {minutes} minute ki Hindi news storytelling script likho, "
                f"lagbhag {words} shabd, hook se shuru, beech me suspense, aakhir me subscribe line. "
-               f"Har hisse ke aage [PHOTO: kya photo lagegi] likho taaki photo narration se match ho.")
+               f"Har hisse ke aage [PHOTO: kya photo lagegi] likho taaki photo narration se match ho.",
+               timeout=60, max_tokens=4096)

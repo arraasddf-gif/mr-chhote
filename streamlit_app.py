@@ -89,47 +89,114 @@ if "active_chat" not in st.session_state:
 def apply_theme(dark, wide_page):
     if dark:
         bg, side, text, muted = "#212121", "#171717", "#ececec", "#b4b4b4"
-        bubble, inp, hover, border = "#2f2f2f", "#2f2f2f", "#2a2a2a", "#3a3a3a"
+        bubble, inp, hover, border = "#2f2f2f", "#2f2f2f", "#2a2a2a", "#4a4a4a"
+        btn_bg, btn_hover = "#2f2f2f", "#3d3d3d"
+        primary_bg, primary_text = "#ececec", "#0d0d0d"
     else:
         bg, side, text, muted = "#ffffff", "#f9f9f9", "#0d0d0d", "#5d5d5d"
-        bubble, inp, hover, border = "#f4f4f4", "#ffffff", "#ececec", "#e5e5e5"
+        bubble, inp, hover, border = "#f4f4f4", "#ffffff", "#ececec", "#d9d9d9"
+        btn_bg, btn_hover = "#f4f4f4", "#e8e8e8"
+        primary_bg, primary_text = "#0d0d0d", "#ffffff"
     maxw = "980px" if wide_page else "768px"
     st.markdown(f"""
     <style>
     #MainMenu, header[data-testid="stHeader"], footer {{visibility: hidden;}}
-    [data-testid="stAppViewContainer"] {{background: {bg}; color: {text};}}
-    [data-testid="stSidebar"] {{background: {side}; border-right: 1px solid {border};}}
-    [data-testid="stSidebar"] * {{color: {text};}}
+    [data-testid="stAppViewContainer"], [data-testid="stApp"],
+    .main, [data-testid="stMain"] {{background: {bg} !important; color: {text} !important;}}
+    [data-testid="stSidebar"] {{background: {side} !important; border-right: 1px solid {border};}}
+    [data-testid="stSidebar"] * {{color: {text} !important;}}
     .block-container {{max-width: {maxw}; padding-top: 1.2rem;
                        padding-bottom: 9rem; margin: 0 auto;}}
+    /* ---- Text har jagah saaf dikhe ---- */
+    [data-testid="stMarkdownContainer"], [data-testid="stMarkdownContainer"] *,
+    [data-testid="stText"], label, [data-testid="stWidgetLabel"] *,
+    [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] *,
+    h1, h2, h3, h4, p, li {{color: {text} !important;}}
+    [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] *
+    {{color: {muted} !important;}}
+    /* ---- Buttons: bg + text dono theme ke hisab se (chips bhi) ---- */
+    .stButton button, [data-testid="stDownloadButton"] button,
+    [data-testid="stFormSubmitButton"] button {{
+        background: {btn_bg} !important; color: {text} !important;
+        border: 1px solid {border} !important; border-radius: 999px;
+        font-size: 15px;}}
+    .stButton button *, [data-testid="stDownloadButton"] button *
+    {{color: {text} !important;}}
+    .stButton button:hover, [data-testid="stDownloadButton"] button:hover
+    {{background: {btn_hover} !important; color: {text} !important;
+      border-color: {muted} !important;}}
+    .stButton button[kind="primary"],
+    [data-testid="stDownloadButton"] button[kind="primary"] {{
+        background: {primary_bg} !important; color: {primary_text} !important;
+        border-color: {primary_bg} !important; font-weight: 600;}}
+    .stButton button[kind="primary"] *,
+    [data-testid="stDownloadButton"] button[kind="primary"] *
+    {{color: {primary_text} !important;}}
+    .stButton button:disabled {{opacity: .45;}}
     [data-testid="stSidebar"] .stButton button {{
-        background: transparent; border: none; text-align: left;
-        justify-content: flex-start; border-radius: 10px; padding: 6px 10px;
-        font-size: 14px; width: 100%;}}
-    [data-testid="stSidebar"] .stButton button:hover {{background: {hover};}}
+        background: transparent !important; border: none !important;
+        text-align: left; justify-content: flex-start;
+        border-radius: 10px; padding: 6px 10px; font-size: 14px; width: 100%;}}
+    [data-testid="stSidebar"] .stButton button:hover {{background: {hover} !important;}}
     [data-testid="stSidebar"] .stButton button[kind="primary"] {{
-        background: {hover}; color: {text}; font-weight: 600;}}
-    .mc-logo {{font-size: 20px; font-weight: 700; padding: 4px 10px 10px;}}
-    .mc-sec {{font-size: 12px; color: {muted}; padding: 14px 10px 4px;
+        background: {hover} !important; color: {text} !important; font-weight: 600;}}
+    [data-testid="stSidebar"] .stButton button[kind="primary"] *
+    {{color: {text} !important;}}
+    .mc-logo {{font-size: 20px; font-weight: 700; padding: 4px 10px 10px;
+               color: {text} !important;}}
+    .mc-sec {{font-size: 12px; color: {muted} !important; padding: 14px 10px 4px;
               font-weight: 600;}}
-    .mc-model {{font-size: 17px; font-weight: 600; color: {muted};
-                padding-bottom: 8px;}}
     .mc-empty {{text-align: center; margin-top: 16vh;}}
-    .mc-empty h1 {{font-size: 34px; font-weight: 600; color: {text};}}
-    .mc-empty p {{color: {muted};}}
+    .mc-empty h1 {{font-size: 34px; font-weight: 600; color: {text} !important;}}
     .mc-user {{display: flex; justify-content: flex-end; margin: 14px 0;}}
-    .mc-user div {{background: {bubble}; color: {text}; border-radius: 22px;
+    .mc-user div {{background: {bubble}; color: {text} !important; border-radius: 22px;
                    padding: 10px 18px; max-width: 75%; font-size: 16px;
                    line-height: 1.55; white-space: pre-wrap; word-break: break-word;}}
-    .mc-asst {{margin: 14px 0; font-size: 16px; line-height: 1.7; color: {text};}}
-    [data-testid="stChatInput"] {{background: {inp}; border: 1px solid {border};
-        border-radius: 28px; box-shadow: 0 2px 12px rgba(0,0,0,.18);}}
-    [data-testid="stChatInput"] textarea {{background: transparent; color: {text};
+    .mc-asst {{margin: 14px 0; font-size: 16px; line-height: 1.7; color: {text} !important;}}
+    /* ---- Chat input: likha hua saaf dikhe (dark + light dono) ---- */
+    [data-testid="stBottom"], [data-testid="stBottom"] > div
+    {{background: {bg} !important;}}
+    [data-testid="stChatInput"] {{background: {inp} !important;
+        border: 1px solid {border}; border-radius: 28px;
+        box-shadow: 0 2px 12px rgba(0,0,0,.18);}}
+    [data-testid="stChatInput"] > div {{background: transparent !important;}}
+    [data-testid="stChatInput"] textarea {{
+        background: transparent !important; color: {text} !important;
+        -webkit-text-fill-color: {text} !important; caret-color: {text};
         font-size: 16px;}}
-    [data-testid="stBottom"] > div {{background: {bg};}}
-    .stButton button {{border-radius: 999px;}}
+    [data-testid="stChatInput"] textarea::placeholder
+    {{color: {muted} !important; -webkit-text-fill-color: {muted} !important;
+      opacity: 1;}}
+    [data-testid="stChatInput"] button {{color: {text} !important;}}
+    [data-testid="stChatInput"] button svg {{fill: {text} !important;
+        color: {text} !important;}}
+    /* ---- Baaki saare input (text/number/textarea/select) ---- */
+    input, textarea, [data-baseweb="input"] input,
+    [data-baseweb="textarea"] textarea, [data-baseweb="select"] * {{
+        background: {inp} !important; color: {text} !important;
+        -webkit-text-fill-color: {text} !important; caret-color: {text};}}
+    input::placeholder, textarea::placeholder
+    {{color: {muted} !important; -webkit-text-fill-color: {muted} !important;
+      opacity: 1;}}
+    [data-baseweb="input"], [data-baseweb="textarea"], [data-baseweb="select"] > div
+    {{background: {inp} !important; border-color: {border} !important;}}
+    [data-baseweb="popover"], [data-baseweb="menu"], [role="listbox"]
+    {{background: {inp} !important;}}
+    [role="option"], [role="option"] * {{color: {text} !important;
+        background: transparent !important;}}
+    [data-testid="stFileUploader"] section
+    {{background: {inp} !important; border-color: {border} !important;}}
+    [data-testid="stFileUploader"] * {{color: {text} !important;}}
+    [data-testid="stExpander"] {{background: {side} !important;
+        border-color: {border} !important;}}
+    [data-testid="stExpander"] * {{color: {text} !important;}}
+    [data-testid="stTabs"] button {{color: {muted} !important;}}
+    [data-testid="stTabs"] button[aria-selected="true"]
+    {{color: {text} !important;}}
+    [data-testid="stChatMessage"] {{background: transparent !important;
+        color: {text} !important;}}
+    [data-testid="stChatMessage"] * {{color: {text} !important;}}
     </style>""", unsafe_allow_html=True)
-
 
 def sidebar():
     with st.sidebar:
@@ -166,6 +233,21 @@ def sidebar():
                 st.rerun()
 
 
+def _clean_reply(text):
+    # Purani chat me laga "[gemini-...]" prefix dikhana nahi hai
+    return re.sub(r"^\[(?:gemini|gemma)[^\]]*\]\s*", "", text or "")
+
+
+def _stream_reply(chat, prompt):
+    """Jawab streaming me dikhao — pehla shabd turant, intezaar nahi."""
+    try:
+        reply = st.write_stream(agent.ask_stream(prompt))
+    except Exception:
+        reply = agent.ask(prompt)
+        st.markdown(_clean_reply(reply))
+    chat["msgs"].append(("assistant", _clean_reply(reply or "")))
+
+
 def page_chat():
     chat = st.session_state.chats[st.session_state.active_chat]
     if not chat["msgs"]:
@@ -187,27 +269,23 @@ def page_chat():
             st.markdown(f'<div class="mc-user"><div>{html.escape(text)}</div></div>',
                         unsafe_allow_html=True)
         else:
-            st.markdown('<div class="mc-asst">', unsafe_allow_html=True)
-            st.markdown(text)
-            st.markdown('</div>', unsafe_allow_html=True)
+            st.markdown(_clean_reply(text))
     if st.session_state.get("pending_reply"):
         st.session_state["pending_reply"] = False
-        with st.spinner("Mr Chhote soch raha hai..."):
-            reply = agent.ask(chat["msgs"][-1][1])
-        chat["msgs"].append(("assistant", reply))
-        st.rerun()
+        _stream_reply(chat, chat["msgs"][-1][1])
     msg = st.chat_input("Mr Chhote se bolo...")
     if msg:
+        # Rerun ka intezaar nahi: bubble turant, jawab streaming me turant
         chat["msgs"].append(("user", msg))
         if len(chat["msgs"]) == 1:
             chat["title"] = msg[:38]
-        st.session_state["pending_reply"] = True
-        st.rerun()
+        st.markdown(f'<div class="mc-user"><div>{html.escape(msg)}</div></div>',
+                    unsafe_allow_html=True)
+        _stream_reply(chat, msg)
     if chat["msgs"] and st.button("🗑️ Ye chat saaf karo", key="chat_clear"):
         chat["msgs"] = []
         chat["title"] = "Nayi chat"
         st.rerun()
-
 
 def page_script():
     st.subheader("Script / Hook / Caption banao")

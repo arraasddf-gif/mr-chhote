@@ -1,4 +1,4 @@
-"""AI madad: Gemini rotation (Flash -> Flash-Lite -> Gemma).
+"""AI madad: Gemini rotation (Flash-Lite tez pehle -> Flash -> Gemma).
 Key sirf env / st.secrets se aati hai, code me koi secret nahi.
 Key na ho to editing phir bhi chalegi, sirf AI suggestion nahi milega.
 """
@@ -20,10 +20,12 @@ def _safe_error(err, key=""):
     text = re.sub(r"(?i)(x-goog-api-key|api[_-]?key|key)(\s*[:=]\s*)\S+", r"\1\2[key hidden]", text)
     return text
 
-MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemma-4-31b-it"]
+MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemma-4-31b-it"]
+_SESSION = requests.Session()  # connection reuse = tez
 
 
-def ask(prompt, system="Tum Abdul ke video editing helper ho. Hinglish me short, kaam ki baat likho."):
+def ask(prompt, system="Tum Abdul ke video editing helper ho. Hinglish me short, kaam ki baat likho.",
+        timeout=30, max_tokens=2048):
     key = _clean_key()
     if not key:
         return ("GEMINI_API_KEY set nahi hai, isliye AI suggestion nahi mila. "
@@ -31,17 +33,18 @@ def ask(prompt, system="Tum Abdul ke video editing helper ho. Hinglish me short,
     last_err = ""
     for model in MODELS:  # ek ki limit khatm (429) to dusra model
         try:
-            r = requests.post(
+            r = _SESSION.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                 headers={"x-goog-api-key": key, "Content-Type": "application/json"},
-                json={"contents": [{"parts": [{"text": f"{system}\n\n{prompt}"}]}]},
-                timeout=60)
+                json={"contents": [{"parts": [{"text": f"{system}\n\n{prompt}"}]}],
+                      "generationConfig": {"maxOutputTokens": max_tokens}},
+                timeout=(3, timeout))
             if r.status_code == 429:
                 last_err = f"{model} limit khatm"
                 continue
             r.raise_for_status()
             text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-            return f"[{model}]\n{text}"
+            return text
         except Exception as e:
             last_err = f"{model}: {_safe_error(e, key)}"
             continue
@@ -54,7 +57,8 @@ def script(topic, minutes=1, style="Reel/Shorts"):
         f"'{topic}' par {style} ke liye lagbhag {words} shabd ki Hindi script likho. "
         "Pehli 2 second me zor-daar hook, beech me suspense/kaam ki baat, aakhir me "
         "comment/follow ki line. Har hisse ke aage [PHOTO/VIDEO: kya dikhega] aur "
-        "[CAPTION: screen par bada text] likho taaki editing aasan ho.")
+        "[CAPTION: screen par bada text] likho taaki editing aasan ho.",
+        timeout=60, max_tokens=4096)
 
 
 def hooks(topic):
