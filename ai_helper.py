@@ -3,13 +3,28 @@ Key sirf env / st.secrets se aati hai, code me koi secret nahi.
 Key na ho to editing phir bhi chalegi, sirf AI suggestion nahi milega.
 """
 import os
+import re
 import requests
+
+
+def _clean_key():
+    # Paste me aayi space/newline hatao (key kabhi print nahi karni)
+    return "".join(os.environ.get("GEMINI_API_KEY", "").split())
+
+def _safe_error(err, key=""):
+    text = str(err)
+    if key:
+        text = text.replace(key, "[key hidden]")
+    text = re.sub(r"AIza[0-9A-Za-z_\-]{10,}", "[key hidden]", text)
+    text = re.sub(r"AQ\.[0-9A-Za-z_\-]{10,}", "[key hidden]", text)
+    text = re.sub(r"(?i)(x-goog-api-key|api[_-]?key|key)(\s*[:=]\s*)\S+", r"\1\2[key hidden]", text)
+    return text
 
 MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemma-4-31b-it"]
 
 
 def ask(prompt, system="Tum Abdul ke video editing helper ho. Hinglish me short, kaam ki baat likho."):
-    key = os.environ.get("GEMINI_API_KEY", "")
+    key = _clean_key()
     if not key:
         return ("GEMINI_API_KEY set nahi hai, isliye AI suggestion nahi mila. "
                 "Video editing bina key ke bhi chalegi. README dekho.")
@@ -28,7 +43,7 @@ def ask(prompt, system="Tum Abdul ke video editing helper ho. Hinglish me short,
             text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
             return f"[{model}]\n{text}"
         except Exception as e:
-            last_err = f"{model}: {e}"
+            last_err = f"{model}: {_safe_error(e, key)}"
             continue
     return f"Sab model fail/limit: {last_err}. Thodi der baad phir try karo."
 

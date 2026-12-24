@@ -11,6 +11,20 @@ import re
 
 import requests
 
+
+def _clean_key():
+    # Paste me aayi space/newline hatao (key kabhi print nahi karni)
+    return "".join(os.environ.get("GEMINI_API_KEY", "").split())
+
+def _safe_error(err, key=""):
+    text = str(err)
+    if key:
+        text = text.replace(key, "[key hidden]")
+    text = re.sub(r"AIza[0-9A-Za-z_\-]{10,}", "[key hidden]", text)
+    text = re.sub(r"AQ\.[0-9A-Za-z_\-]{10,}", "[key hidden]", text)
+    text = re.sub(r"(?i)(x-goog-api-key|api[_-]?key|key)(\s*[:=]\s*)\S+", r"\1\2[key hidden]", text)
+    return text
+
 MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemma-4-31b-it"]
 
 SYSTEM = """Tum Mr Chhote Browser Agent ho. Tum ek asli browser chala rahe ho.
@@ -56,7 +70,7 @@ def _parse_action(raw: str) -> dict:
 def decide(task: str, history: list, url: str, title: str,
            elements: list, screenshot_jpeg: bytes = None) -> dict:
     """Agla action decide karo. Key na ho to ask_user with saaf note."""
-    key = os.environ.get("GEMINI_API_KEY", "")
+    key = _clean_key()
     if not key:
         return {"action": "ask_user",
                 "reason": "GEMINI_API_KEY set nahi hai. README dekho — key dalo, phir task do."}
@@ -99,7 +113,7 @@ def decide(task: str, history: list, url: str, title: str,
             action["_model"] = model
             return action
         except Exception as e:
-            last_err = f"{model}: {e}"
+            last_err = f"{model}: {_safe_error(e, key)}"
             continue
     return {"action": "ask_user",
             "reason": f"Sab model fail/limit: {last_err}. Thodi der baad phir try karo."}

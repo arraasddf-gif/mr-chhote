@@ -17,19 +17,36 @@ Code me koi secret nahi hai. Bina key ke editing/voice chalegi,
 AI wale kaam (chat/script/analysis/browser) key mangenge.
 """
 import os
+import re
 import tempfile
 import time
 
 import streamlit as st
+
+def _safe_error(err):
+    text = str(err)
+    for _v in (os.environ.get("GEMINI_API_KEY",""),):
+        _v = "".join(_v.split())
+        if _v:
+            text = text.replace(_v, "[key hidden]")
+    text = re.sub(r"AIza[0-9A-Za-z_\-]{10,}", "[key hidden]", text)
+    text = re.sub(r"AQ\.[0-9A-Za-z_\-]{10,}", "[key hidden]", text)
+    text = re.sub(r"(?i)(x-goog-api-key|api[_-]?key|key)(\s*[:=]\s*)\S+", r"\1\2[key hidden]", text)
+    return text
 
 # st.secrets se saari key env me dalo (saare module env padhte hain)
 for _k in ("GEMINI_API_KEY", "YT_CLIENT_ID", "YT_CLIENT_SECRET",
            "YT_REFRESH_TOKEN", "IG_USER_ID", "IG_ACCESS_TOKEN"):
     try:
         if _k in st.secrets:
-            os.environ[_k] = str(st.secrets[_k])
+            os.environ[_k] = "".join(str(st.secrets[_k]).split())
     except Exception:
         pass
+
+for _k in ("GEMINI_API_KEY", "YT_CLIENT_ID", "YT_CLIENT_SECRET",
+           "YT_REFRESH_TOKEN", "IG_USER_ID", "IG_ACCESS_TOKEN"):
+    if os.environ.get(_k):
+        os.environ[_k] = "".join(os.environ[_k].split())
 
 import agent
 import ai_helper
@@ -38,7 +55,7 @@ st.set_page_config(page_title="Mr Chhote", layout="wide")
 st.title("🤖 Mr Chhote (मिस्टर छोटे) — Sab Software Ek Jagah")
 st.caption("Left chatting • Right: Script, Video Reader, AI Video Editor, "
            "Voice Studio, Browser Agent, Upload — sab free.")
-if not os.environ.get("GEMINI_API_KEY"):
+if not "".join(os.environ.get("GEMINI_API_KEY", "").split()):
     st.warning("GEMINI_API_KEY set nahi hai — Chat/Script/Analysis/Browser "
                "Agent ke liye README dekh kar key lagao. Editing aur Voice "
                "bina key ke bhi chalegi.")
@@ -144,7 +161,7 @@ with right:
                         try:
                             path, title = vr.download_youtube(url, td)
                         except Exception as e:
-                            st.error(f"YouTube video nahi aaya: {e}")
+                            st.error(f"YouTube video nahi aaya: {_safe_error(e)}")
                             path = None
                 if path:
                     with st.spinner("Frames + awaaz + analysis ho raha hai..."):
@@ -152,7 +169,7 @@ with right:
                             st.session_state["vr_result"] = vr.read_video(
                                 path, title, every)
                         except Exception as e:
-                            st.error(f"Video nahi padha gaya: {e}")
+                            st.error(f"Video nahi padha gaya: {_safe_error(e)}")
         r = st.session_state.get("vr_result")
         if r:
             st.success(f"Video padh liya — lambai "
@@ -242,7 +259,7 @@ with right:
                             st.session_state["ed_video"] = open(out, "rb").read()
                             st.success("Video ready hai!")
                         except Exception as e:
-                            st.error(f"Video nahi bani: {e}")
+                            st.error(f"Video nahi bani: {_safe_error(e)}")
             if st.session_state.get("ed_video"):
                 show_video_download(st.session_state["ed_video"],
                                     "edited-video.mp4")
@@ -292,7 +309,7 @@ with right:
                             st.session_state["ed_pvideo"] = open(out, "rb").read()
                             st.success("Video ready hai!")
                         except Exception as e:
-                            st.error(f"Video nahi bani: {e}")
+                            st.error(f"Video nahi bani: {_safe_error(e)}")
             if st.session_state.get("ed_pvideo"):
                 show_video_download(st.session_state["ed_pvideo"],
                                     "photo-video.mp4")
@@ -319,7 +336,7 @@ with right:
                                                   fmt=t_fmt, headline=t_head)
                             st.session_state["ed_thumb"] = open(out, "rb").read()
                         except Exception as e:
-                            st.error(f"Thumbnail nahi bana: {e}")
+                            st.error(f"Thumbnail nahi bana: {_safe_error(e)}")
             if st.session_state.get("ed_thumb"):
                 st.image(st.session_state["ed_thumb"])
                 st.download_button("⬇️ Thumbnail download (JPG)",
@@ -363,7 +380,7 @@ with right:
                         st.session_state["vs_audio"] = data
                         st.session_state["vs_used"] = used
                     except Exception as e:
-                        st.error(f"Voice nahi bani: {e}")
+                        st.error(f"Voice nahi bani: {_safe_error(e)}")
         if st.session_state.get("vs_audio"):
             st.success(f"Style use hua: {st.session_state.get('vs_used')}")
             st.audio(st.session_state["vs_audio"], format="audio/mp3")
@@ -505,7 +522,7 @@ with right:
                                 st.success(uploader.upload_youtube(
                                     vp, yt_title, yt_desc))
                             except Exception as e:
-                                st.error(f"Upload nahi hua: {e}")
+                                st.error(f"Upload nahi hua: {_safe_error(e)}")
         with u2:
             st.info("Instagram ko video ka public URL chahiye (file nahi). "
                     "Account Business/Creator + Facebook Page linked ho.")
@@ -525,4 +542,4 @@ with right:
                             st.success(uploader.upload_instagram(
                                 ig_url, ig_caption))
                         except Exception as e:
-                            st.error(f"Publish nahi hua: {e}")
+                            st.error(f"Publish nahi hua: {_safe_error(e)}")

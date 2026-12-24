@@ -1,7 +1,21 @@
 """Video Reader core: frames + audio + Gemini analysis.
 Free: Gemini key env/secrets se. Whisper optional (faster-whisper ho to transcript).
 """
-import os, subprocess, tempfile, base64, json, requests
+import os, re, subprocess, tempfile, base64, json, requests
+
+
+def _clean_key():
+    # Paste me aayi space/newline hatao (key kabhi print nahi karni)
+    return "".join(os.environ.get("GEMINI_API_KEY", "").split())
+
+def _safe_error(err, key=""):
+    text = str(err)
+    if key:
+        text = text.replace(key, "[key hidden]")
+    text = re.sub(r"AIza[0-9A-Za-z_\-]{10,}", "[key hidden]", text)
+    text = re.sub(r"AQ\.[0-9A-Za-z_\-]{10,}", "[key hidden]", text)
+    text = re.sub(r"(?i)(x-goog-api-key|api[_-]?key|key)(\s*[:=]\s*)\S+", r"\1\2[key hidden]", text)
+    return text
 
 MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemma-4-31b-it"]
 
@@ -58,7 +72,7 @@ def download_youtube(url, outdir):
     return path, info.get("title","")
 
 def _gemini(parts):
-    key = os.environ.get("GEMINI_API_KEY","")
+    key = _clean_key()
     if not key:
         return "GEMINI_API_KEY set nahi hai. README dekho."
     last = ""
@@ -73,7 +87,7 @@ def _gemini(parts):
             r.raise_for_status()
             return r.json()["candidates"][0]["content"]["parts"][0]["text"]
         except Exception as e:
-            last = f"{model}: {e}"; continue
+            last = f"{model}: {_safe_error(e, key)}"; continue
     return f"Sab model fail/limit: {last}"
 
 def analyze(frames, transcript, title=""):
